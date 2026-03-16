@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Admin {
+  id         String   @id @default(uuid())
+  name       String
+  email      String   @unique
+  password   String
+  role       String   @default("Admin")
+  schoolName String   @unique
+  sclasses   Sclass[]
+  students   Student[]
+  teachers   Teacher[]
+  subjects   Subject[]
+  notices    Notice[]
+  complains  Complain[]
+}
+
+model Sclass {
+  id         String   @id @default(uuid())
+  sclassName String
+  schoolId   String
+  school     Admin    @relation(fields: [schoolId], references: [id])
+  students   Student[]
+  teachers   Teacher[]
+  subjects   Subject[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Student {
+  id           String             @id @default(uuid())
+  name         String
+  rollNum      Int
+  password     String
+  sclassId     String
+  sclass       Sclass             @relation(fields: [sclassId], references: [id])
+  schoolId     String
+  school       Admin              @relation(fields: [schoolId], references: [id])
+  role         String             @default("Student")
+  profilePicture String?
+  examResults  ExamResult[]
+  attendance   StudentAttendance[]
+  complains    Complain[]
+}
+
+model ExamResult {
+  id            String  @id @default(uuid())
+  studentId     String
+  student       Student @relation(fields: [studentId], references: [id])
+  subjectId     String
+  subject       Subject @relation(fields: [subjectId], references: [id])
+  marksObtained Int     @default(0)
+}
+
+model StudentAttendance {
+  id        String   @id @default(uuid())
+  date      DateTime
+  status    String
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id])
+  subjectId String
+  subject   Subject  @relation(fields: [subjectId], references: [id])
+}
+
+model Teacher {
+  id            String             @id @default(uuid())
+  name          String
+  email         String             @unique
+  password      String
+  role          String             @default("Teacher")
+  profilePicture String?
+  schoolId      String
+  school        Admin              @relation(fields: [schoolId], references: [id])
+  teachSubjectId String?           @unique
+  teachSubject  Subject?           @relation(fields: [teachSubjectId], references: [id])
+  teachSclassId String
+  teachSclass   Sclass             @relation(fields: [teachSclassId], references: [id])
+  attendance    TeacherAttendance[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+}
+
+model TeacherAttendance {
+  id           String   @id @default(uuid())
+  date         DateTime
+  presentCount String?
+  absentCount  String?
+  teacherId    String
+  teacher      Teacher  @relation(fields: [teacherId], references: [id])
+}
+
+model Subject {
+  id           String             @id @default(uuid())
+  subName      String
+  subCode      String
+  sessions     String
+  sclassId     String
+  sclass       Sclass             @relation(fields: [sclassId], references: [id])
+  schoolId     String?
+  school       Admin?             @relation(fields: [schoolId], references: [id])
+  teacher      Teacher?
+  examResults  ExamResult[]
+  studentAtt   StudentAttendance[]
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+}
+
+model Notice {
+  id        String   @id @default(uuid())
+  title     String
+  details   String
+  date      DateTime
+  schoolId  String
+  school    Admin    @relation(fields: [schoolId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Complain {
+  id        String   @id @default(uuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id])
+  date      DateTime
+  complaint String
+  schoolId  String
+  school    Admin    @relation(fields: [schoolId], references: [id])
+}

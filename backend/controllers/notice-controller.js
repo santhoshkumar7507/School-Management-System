@@ -1,62 +1,74 @@
-const Notice = require('../models/noticeSchema.js');
+const prisma = require('../prisma/prisma.js');
 
 const noticeCreate = async (req, res) => {
     try {
-        const notice = new Notice({
-            ...req.body,
-            school: req.body.adminID
-        })
-        const result = await notice.save()
-        res.send(result)
+        const { title, details, date, adminID } = req.body;
+        const result = await prisma.notice.create({
+            data: {
+                title,
+                details,
+                date: new Date(date),
+                schoolId: adminID
+            }
+        });
+        res.send(result);
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Notice Create Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const noticeList = async (req, res) => {
     try {
-        let notices = await Notice.find({ school: req.params.id })
+        const notices = await prisma.notice.findMany({
+            where: { schoolId: req.params.id }
+        });
         if (notices.length > 0) {
-            res.send(notices)
+            res.send(notices);
         } else {
             res.send({ message: "No notices found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Notice List Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const updateNotice = async (req, res) => {
     try {
-        const result = await Notice.findByIdAndUpdate(req.params.id,
-            { $set: req.body },
-            { new: true })
-        res.send(result)
+        const result = await prisma.notice.update({
+            where: { id: req.params.id },
+            data: req.body
+        });
+        res.send(result);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Update Notice Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const deleteNotice = async (req, res) => {
     try {
-        const result = await Notice.findByIdAndDelete(req.params.id)
-        res.send(result)
+        const result = await prisma.notice.delete({
+            where: { id: req.params.id }
+        });
+        res.send(result);
     } catch (error) {
-        res.status(500).json(err);
+        console.error("Delete Notice Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const deleteNotices = async (req, res) => {
     try {
-        const result = await Notice.deleteMany({ school: req.params.id })
-        if (result.deletedCount === 0) {
-            res.send({ message: "No notices found to delete" })
-        } else {
-            res.send(result)
-        }
+        const result = await prisma.notice.deleteMany({
+            where: { schoolId: req.params.id }
+        });
+        res.send(result);
     } catch (error) {
-        res.status(500).json(err);
+        console.error("Delete Notices Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
-module.exports = { noticeCreate, noticeList, updateNotice, deleteNotice, deleteNotices };
+module.exports = { noticeCreate, noticeList, updateNotice, deleteNotice, deleteNotices };

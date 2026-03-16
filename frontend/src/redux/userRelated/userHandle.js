@@ -1,4 +1,5 @@
 import axios from 'axios';
+
 import {
     authRequest,
     stuffAdded,
@@ -11,13 +12,17 @@ import {
     getRequest,
     getFailed,
     getError,
+    toggleDarkMode
 } from './userSlice';
+
+const REACT_APP_BASE_URL = "http://127.0.0.1:5000";
+
 
 export const loginUser = (fields, role) => async (dispatch) => {
     dispatch(authRequest());
 
     try {
-        const result = await axios.post(`${process.env.REACT_APP_BASE_URL}/${role}Login`, fields, {
+        const result = await axios.post(`${REACT_APP_BASE_URL}/${role}Login`, fields, {
             headers: { 'Content-Type': 'application/json' },
         });
         if (result.data.role) {
@@ -26,15 +31,20 @@ export const loginUser = (fields, role) => async (dispatch) => {
             dispatch(authFailed(result.data.message));
         }
     } catch (error) {
-        dispatch(authError(error));
+        if (error.response && error.response.data && error.response.data.message) {
+            dispatch(authError(error.response.data.message));
+        } else {
+            dispatch(authError(error.message));
+        }
     }
+
 };
 
 export const registerUser = (fields, role) => async (dispatch) => {
     dispatch(authRequest());
 
     try {
-        const result = await axios.post(`${process.env.REACT_APP_BASE_URL}/${role}Reg`, fields, {
+        const result = await axios.post(`${REACT_APP_BASE_URL}/${role}Reg`, fields, {
             headers: { 'Content-Type': 'application/json' },
         });
         if (result.data.schoolName) {
@@ -47,8 +57,13 @@ export const registerUser = (fields, role) => async (dispatch) => {
             dispatch(authFailed(result.data.message));
         }
     } catch (error) {
-        dispatch(authError(error));
+        if (error.response && error.response.data && error.response.data.message) {
+            dispatch(authError(error.response.data.message));
+        } else {
+            dispatch(authError(error.message));
+        }
     }
+
 };
 
 export const logoutUser = () => (dispatch) => {
@@ -59,7 +74,7 @@ export const getUserDetails = (id, address) => async (dispatch) => {
     dispatch(getRequest());
 
     try {
-        const result = await axios.get(`${process.env.REACT_APP_BASE_URL}/${address}/${id}`);
+        const result = await axios.get(`${REACT_APP_BASE_URL}/${address}/${id}`);
         if (result.data) {
             dispatch(doneSuccess(result.data));
         }
@@ -68,35 +83,36 @@ export const getUserDetails = (id, address) => async (dispatch) => {
     }
 }
 
-// export const deleteUser = (id, address) => async (dispatch) => {
-//     dispatch(getRequest());
-
-//     try {
-//         const result = await axios.delete(`${process.env.REACT_APP_BASE_URL}/${address}/${id}`);
-//         if (result.data.message) {
-//             dispatch(getFailed(result.data.message));
-//         } else {
-//             dispatch(getDeleteSuccess());
-//         }
-//     } catch (error) {
-//         dispatch(getError(error));
-//     }
-// }
-
-
 export const deleteUser = (id, address) => async (dispatch) => {
     dispatch(getRequest());
-    dispatch(getFailed("Sorry the delete function has been disabled for now."));
+
+    try {
+        const result = await axios.delete(`${REACT_APP_BASE_URL}/${address}/${id}`);
+        if (result.data.message) {
+            dispatch(getFailed(result.data.message));
+        } else {
+            dispatch(getDeleteSuccess());
+        }
+    } catch (error) {
+        dispatch(getError(error));
+    }
 }
+
+
+// export const deleteUser = (id, address) => async (dispatch) => {
+//     dispatch(getRequest());
+//     dispatch(getFailed("Sorry the delete function has been disabled for now."));
+// }
+
 
 export const updateUser = (fields, id, address) => async (dispatch) => {
     dispatch(getRequest());
 
     try {
-        const result = await axios.put(`${process.env.REACT_APP_BASE_URL}/${address}/${id}`, fields, {
+        const result = await axios.put(`${REACT_APP_BASE_URL}/${address}/${id}`, fields, {
             headers: { 'Content-Type': 'application/json' },
         });
-        if (result.data.schoolName) {
+        if (result.data.schoolName || result.data.role) {
             dispatch(authSuccess(result.data));
         }
         else {
@@ -111,7 +127,7 @@ export const addStuff = (fields, address) => async (dispatch) => {
     dispatch(authRequest());
 
     try {
-        const result = await axios.post(`${process.env.REACT_APP_BASE_URL}/${address}Create`, fields, {
+        const result = await axios.post(`${REACT_APP_BASE_URL}/${address}Create`, fields, {
             headers: { 'Content-Type': 'application/json' },
         });
 
@@ -123,4 +139,4 @@ export const addStuff = (fields, address) => async (dispatch) => {
     } catch (error) {
         dispatch(authError(error));
     }
-};
+};

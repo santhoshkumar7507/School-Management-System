@@ -1,105 +1,116 @@
-const Sclass = require('../models/sclassSchema.js');
-const Student = require('../models/studentSchema.js');
-const Subject = require('../models/subjectSchema.js');
-const Teacher = require('../models/teacherSchema.js');
+const prisma = require('../prisma/prisma.js');
 
 const sclassCreate = async (req, res) => {
     try {
-        const sclass = new Sclass({
-            sclassName: req.body.sclassName,
-            school: req.body.adminID
-        });
+        const { sclassName, adminID } = req.body;
 
-        const existingSclassByName = await Sclass.findOne({
-            sclassName: req.body.sclassName,
-            school: req.body.adminID
+        const existingSclassByName = await prisma.sclass.findFirst({
+            where: {
+                sclassName,
+                schoolId: adminID
+            }
         });
 
         if (existingSclassByName) {
             res.send({ message: 'Sorry this class name already exists' });
-        }
-        else {
-            const result = await sclass.save();
+        } else {
+            const result = await prisma.sclass.create({
+                data: {
+                    sclassName,
+                    schoolId: adminID
+                }
+            });
             res.send(result);
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Class Create Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const sclassList = async (req, res) => {
     try {
-        let sclasses = await Sclass.find({ school: req.params.id })
+        const sclasses = await prisma.sclass.findMany({
+            where: { schoolId: req.params.id }
+        });
         if (sclasses.length > 0) {
-            res.send(sclasses)
+            res.send(sclasses);
         } else {
             res.send({ message: "No sclasses found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Class List Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const getSclassDetail = async (req, res) => {
     try {
-        let sclass = await Sclass.findById(req.params.id);
+        const sclass = await prisma.sclass.findUnique({
+            where: { id: req.params.id },
+            include: { school: { select: { schoolName: true } } }
+        });
         if (sclass) {
-            sclass = await sclass.populate("school", "schoolName")
             res.send(sclass);
-        }
-        else {
+        } else {
             res.send({ message: "No class found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Get Class Detail Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const getSclassStudents = async (req, res) => {
     try {
-        let students = await Student.find({ sclassName: req.params.id })
+        const students = await prisma.student.findMany({
+            where: { sclassId: req.params.id }
+        });
         if (students.length > 0) {
-            let modifiedStudents = students.map((student) => {
-                return { ...student._doc, password: undefined };
-            });
-            res.send(modifiedStudents);
+            res.send(students.map(s => ({ ...s, password: undefined })));
         } else {
             res.send({ message: "No students found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Get Class Students Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const deleteSclass = async (req, res) => {
     try {
-        const deletedClass = await Sclass.findByIdAndDelete(req.params.id);
-        if (!deletedClass) {
-            return res.send({ message: "Class not found" });
-        }
-        const deletedStudents = await Student.deleteMany({ sclassName: req.params.id });
-        const deletedSubjects = await Subject.deleteMany({ sclassName: req.params.id });
-        const deletedTeachers = await Teacher.deleteMany({ teachSclass: req.params.id });
-        res.send(deletedClass);
+        const id = req.params.id;
+        const result = await prisma.$transaction([
+            prisma.studentAttendance.deleteMany({ where: { student: { sclassId: id } } }),
+            prisma.examResult.deleteMany({ where: { student: { sclassId: id } } }),
+            prisma.student.deleteMany({ where: { sclassId: id } }),
+            prisma.subject.deleteMany({ where: { sclassId: id } }),
+            prisma.teacher.deleteMany({ where: { teachSclassId: id } }),
+            prisma.sclass.delete({ where: { id } })
+        ]);
+        res.send(result[5]);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Class Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const deleteSclasses = async (req, res) => {
     try {
-        const deletedClasses = await Sclass.deleteMany({ school: req.params.id });
-        if (deletedClasses.deletedCount === 0) {
-            return res.send({ message: "No classes found to delete" });
-        }
-        const deletedStudents = await Student.deleteMany({ school: req.params.id });
-        const deletedSubjects = await Subject.deleteMany({ school: req.params.id });
-        const deletedTeachers = await Teacher.deleteMany({ school: req.params.id });
-        res.send(deletedClasses);
+        const id = req.params.id;
+        const result = await prisma.$transaction([
+            prisma.studentAttendance.deleteMany({ where: { student: { schoolId: id } } }),
+            prisma.examResult.deleteMany({ where: { student: { schoolId: id } } }),
+            prisma.student.deleteMany({ where: { schoolId: id } }),
+            prisma.subject.deleteMany({ where: { schoolId: id } }),
+            prisma.teacher.deleteMany({ where: { schoolId: id } }),
+            prisma.sclass.deleteMany({ where: { schoolId: id } })
+        ]);
+        res.send(result[5]);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Classes Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
-
-module.exports = { sclassCreate, sclassList, deleteSclass, deleteSclasses, getSclassDetail, getSclassStudents };
+module.exports = { sclassCreate, sclassList, deleteSclass, deleteSclasses, getSclassDetail, getSclassStudents };

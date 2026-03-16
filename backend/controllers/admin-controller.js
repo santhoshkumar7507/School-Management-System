@@ -1,152 +1,128 @@
 const bcrypt = require('bcrypt');
-const Admin = require('../models/adminSchema.js');
-const Sclass = require('../models/sclassSchema.js');
-const Student = require('../models/studentSchema.js');
-const Teacher = require('../models/teacherSchema.js');
-const Subject = require('../models/subjectSchema.js');
-const Notice = require('../models/noticeSchema.js');
-const Complain = require('../models/complainSchema.js');
-
-// const adminRegister = async (req, res) => {
-//     try {
-//         const salt = await bcrypt.genSalt(10);
-//         const hashedPass = await bcrypt.hash(req.body.password, salt);
-
-//         const admin = new Admin({
-//             ...req.body,
-//             password: hashedPass
-//         });
-
-//         const existingAdminByEmail = await Admin.findOne({ email: req.body.email });
-//         const existingSchool = await Admin.findOne({ schoolName: req.body.schoolName });
-
-//         if (existingAdminByEmail) {
-//             res.send({ message: 'Email already exists' });
-//         }
-//         else if (existingSchool) {
-//             res.send({ message: 'School name already exists' });
-//         }
-//         else {
-//             let result = await admin.save();
-//             result.password = undefined;
-//             res.send(result);
-//         }
-//     } catch (err) {
-//         res.status(500).json(err);
-//     }
-// };
-
-// const adminLogIn = async (req, res) => {
-//     if (req.body.email && req.body.password) {
-//         let admin = await Admin.findOne({ email: req.body.email });
-//         if (admin) {
-//             const validated = await bcrypt.compare(req.body.password, admin.password);
-//             if (validated) {
-//                 admin.password = undefined;
-//                 res.send(admin);
-//             } else {
-//                 res.send({ message: "Invalid password" });
-//             }
-//         } else {
-//             res.send({ message: "User not found" });
-//         }
-//     } else {
-//         res.send({ message: "Email and password are required" });
-//     }
-// };
+const prisma = require('../prisma/prisma.js');
 
 const adminRegister = async (req, res) => {
+    console.log("Registration request received:", req.body);
     try {
-        const admin = new Admin({
-            ...req.body
-        });
+        const { name, email, password, schoolName } = req.body;
 
-        const existingAdminByEmail = await Admin.findOne({ email: req.body.email });
-        const existingSchool = await Admin.findOne({ schoolName: req.body.schoolName });
+        const existingAdminByEmail = await prisma.admin.findUnique({ where: { email } });
+        const existingSchool = await prisma.admin.findUnique({ where: { schoolName } });
 
         if (existingAdminByEmail) {
-            res.send({ message: 'Email already exists' });
+            return res.send({ message: 'Email already exists' });
         }
-        else if (existingSchool) {
-            res.send({ message: 'School name already exists' });
+        if (existingSchool) {
+            return res.send({ message: 'School name already exists' });
         }
-        else {
-            let result = await admin.save();
-            result.password = undefined;
-            res.send(result);
-        }
+
+        const salt = await bcrypt.genSalt(10);
+        const hashedPass = await bcrypt.hash(password, salt);
+
+        const result = await prisma.admin.create({
+            data: {
+                name,
+                email,
+                password: hashedPass,
+                schoolName,
+                role: "Admin"
+            }
+        });
+
+        const safeResult = { ...result, password: undefined };
+        res.send(safeResult);
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Registration Error:", err);
+        res.status(500).json({ message: "Internal Server Error", detail: err.message });
     }
 };
 
 const adminLogIn = async (req, res) => {
-    if (req.body.email && req.body.password) {
-        let admin = await Admin.findOne({ email: req.body.email });
+    console.log("Login request received:", req.body);
+    try {
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.send({ message: "Email and password are required" });
+        }
+
+        const admin = await prisma.admin.findUnique({ where: { email } });
+
         if (admin) {
-            if (req.body.password === admin.password) {
-                admin.password = undefined;
-                res.send(admin);
+            const isMatch = await bcrypt.compare(password, admin.password);
+            if (isMatch) {
+                const safeAdmin = { ...admin, password: undefined };
+                res.send(safeAdmin);
             } else {
                 res.send({ message: "Invalid password" });
             }
         } else {
             res.send({ message: "User not found" });
         }
-    } else {
-        res.send({ message: "Email and password are required" });
+    } catch (err) {
+        console.error("Login Error:", err);
+        res.status(500).json({ message: "Internal Server Error", detail: err.message });
     }
 };
 
 const getAdminDetail = async (req, res) => {
     try {
-        let admin = await Admin.findById(req.params.id);
+        const admin = await prisma.admin.findUnique({
+            where: { id: req.params.id }
+        });
         if (admin) {
-            admin.password = undefined;
-            res.send(admin);
-        }
-        else {
+            const safeAdmin = { ...admin, password: undefined };
+            res.send(safeAdmin);
+        } else {
             res.send({ message: "No admin found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Get Admin Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
-// const deleteAdmin = async (req, res) => {
-//     try {
-//         const result = await Admin.findByIdAndDelete(req.params.id)
+const deleteAdmin = async (req, res) => {
+    try {
+        const id = req.params.id;
+        
+        const result = await prisma.$transaction([
+            prisma.sclass.deleteMany({ where: { schoolId: id } }),
+            prisma.student.deleteMany({ where: { schoolId: id } }),
+            prisma.teacher.deleteMany({ where: { schoolId: id } }),
+            prisma.subject.deleteMany({ where: { schoolId: id } }),
+            prisma.notice.deleteMany({ where: { schoolId: id } }),
+            prisma.complain.deleteMany({ where: { schoolId: id } }),
+            prisma.admin.delete({ where: { id } })
+        ]);
 
-//         await Sclass.deleteMany({ school: req.params.id });
-//         await Student.deleteMany({ school: req.params.id });
-//         await Teacher.deleteMany({ school: req.params.id });
-//         await Subject.deleteMany({ school: req.params.id });
-//         await Notice.deleteMany({ school: req.params.id });
-//         await Complain.deleteMany({ school: req.params.id });
+        res.send(result[6]); // Return the deleted admin record
+    } catch (err) {
+        console.error("Delete Admin Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+};
 
-//         res.send(result)
-//     } catch (error) {
-//         res.status(500).json(err);
-//     }
-// }
+const updateAdmin = async (req, res) => {
+    try {
+        const data = { ...req.body };
+        if (data.password) {
+            const salt = await bcrypt.genSalt(10);
+            data.password = await bcrypt.hash(data.password, salt);
+        }
 
-// const updateAdmin = async (req, res) => {
-//     try {
-//         if (req.body.password) {
-//             const salt = await bcrypt.genSalt(10)
-//             res.body.password = await bcrypt.hash(res.body.password, salt)
-//         }
-//         let result = await Admin.findByIdAndUpdate(req.params.id,
-//             { $set: req.body },
-//             { new: true })
+        const result = await prisma.admin.update({
+            where: { id: req.params.id },
+            data
+        });
 
-//         result.password = undefined;
-//         res.send(result)
-//     } catch (error) {
-//         res.status(500).json(err);
-//     }
-// }
+        const safeResult = { ...result, password: undefined };
+        res.send(safeResult);
+    } catch (error) {
+        console.error("Update Admin Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+};
 
-// module.exports = { adminRegister, adminLogIn, getAdminDetail, deleteAdmin, updateAdmin };
+module.exports = { adminRegister, adminLogIn, getAdminDetail, deleteAdmin, updateAdmin };
 
-module.exports = { adminRegister, adminLogIn, getAdminDetail };

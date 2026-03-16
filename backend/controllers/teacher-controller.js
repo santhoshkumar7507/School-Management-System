@@ -1,42 +1,64 @@
 const bcrypt = require('bcrypt');
-const Teacher = require('../models/teacherSchema.js');
-const Subject = require('../models/subjectSchema.js');
+const prisma = require('../prisma/prisma.js');
 
 const teacherRegister = async (req, res) => {
-    const { name, email, password, role, school, teachSubject, teachSclass } = req.body;
     try {
+        const { name, email, password, role, school, teachSubject, teachSclass } = req.body;
+
+        const existingTeacherByEmail = await prisma.teacher.findUnique({ where: { email } });
+
+        if (existingTeacherByEmail) {
+            return res.send({ message: 'Email already exists' });
+        }
+
         const salt = await bcrypt.genSalt(10);
         const hashedPass = await bcrypt.hash(password, salt);
 
-        const teacher = new Teacher({ name, email, password: hashedPass, role, school, teachSubject, teachSclass });
+        const result = await prisma.$transaction(async (tx) => {
+            const teacher = await tx.teacher.create({
+                data: {
+                    name,
+                    email,
+                    password: hashedPass,
+                    role: role || "Teacher",
+                    schoolId: school,
+                    teachSubjectId: teachSubject,
+                    teachSclassId: teachSclass
+                }
+            });
 
-        const existingTeacherByEmail = await Teacher.findOne({ email });
+            if (teachSubject) {
+                await tx.subject.update({
+                    where: { id: teachSubject },
+                    data: { teacherId: teacher.id }
+                });
+            }
+            return teacher;
+        });
 
-        if (existingTeacherByEmail) {
-            res.send({ message: 'Email already exists' });
-        }
-        else {
-            let result = await teacher.save();
-            await Subject.findByIdAndUpdate(teachSubject, { teacher: teacher._id });
-            result.password = undefined;
-            res.send(result);
-        }
+        res.send({ ...result, password: undefined });
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Teacher Registration Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const teacherLogIn = async (req, res) => {
     try {
-        let teacher = await Teacher.findOne({ email: req.body.email });
+        const { email, password } = req.body;
+        const teacher = await prisma.teacher.findUnique({
+            where: { email },
+            include: {
+                school: { select: { schoolName: true } },
+                teachSclass: { select: { sclassName: true } },
+                teachSubject: { select: { subName: true, sessions: true } }
+            }
+        });
+
         if (teacher) {
-            const validated = await bcrypt.compare(req.body.password, teacher.password);
-            if (validated) {
-                teacher = await teacher.populate("teachSubject", "subName sessions")
-                teacher = await teacher.populate("school", "schoolName")
-                teacher = await teacher.populate("teachSclass", "sclassName")
-                teacher.password = undefined;
-                res.send(teacher);
+            const isMatch = await bcrypt.compare(password, teacher.password);
+            if (isMatch) {
+                res.send({ ...teacher, password: undefined });
             } else {
                 res.send({ message: "Invalid password" });
             }
@@ -44,151 +66,196 @@ const teacherLogIn = async (req, res) => {
             res.send({ message: "Teacher not found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Teacher Login Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const getTeachers = async (req, res) => {
     try {
-        let teachers = await Teacher.find({ school: req.params.id })
-            .populate("teachSubject", "subName")
-            .populate("teachSclass", "sclassName");
-        if (teachers.length > 0) {
-            let modifiedTeachers = teachers.map((teacher) => {
-                return { ...teacher._doc, password: undefined };
-            });
-            res.send(modifiedTeachers);
-        } else {
-            res.send({ message: "No teachers found" });
-        }
+        const teachers = await prisma.teacher.findMany({
+            where: { schoolId: req.params.id },
+            include: {
+                teachSubject: { select: { subName: true } },
+                teachSclass: { select: { sclassName: true } }
+            }
+        });
+        res.send(teachers.map(t => ({ ...t, password: undefined })));
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Get Teachers Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const getTeacherDetail = async (req, res) => {
     try {
-        let teacher = await Teacher.findById(req.params.id)
-            .populate("teachSubject", "subName sessions")
-            .populate("school", "schoolName")
-            .populate("teachSclass", "sclassName")
+        const teacher = await prisma.teacher.findUnique({
+            where: { id: req.params.id },
+            include: {
+                school: { select: { schoolName: true } },
+                teachSclass: { select: { sclassName: true } },
+                teachSubject: { select: { subName: true, sessions: true } },
+                attendance: true
+            }
+        });
         if (teacher) {
-            teacher.password = undefined;
-            res.send(teacher);
-        }
-        else {
+            res.send({ ...teacher, password: undefined });
+        } else {
             res.send({ message: "No teacher found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Get Teacher Detail Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const updateTeacherSubject = async (req, res) => {
-    const { teacherId, teachSubject } = req.body;
     try {
-        const updatedTeacher = await Teacher.findByIdAndUpdate(
-            teacherId,
-            { teachSubject },
-            { new: true }
-        );
+        const { teacherId, teachSubject } = req.body;
+        const result = await prisma.$transaction(async (tx) => {
+            const updatedTeacher = await tx.teacher.update({
+                where: { id: teacherId },
+                data: { teachSubjectId: teachSubject }
+            });
 
-        await Subject.findByIdAndUpdate(teachSubject, { teacher: updatedTeacher._id });
+            await tx.subject.update({
+                where: { id: teachSubject },
+                data: { teacherId: updatedTeacher.id }
+            });
 
-        res.send(updatedTeacher);
+            return updatedTeacher;
+        });
+
+        res.send(result);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Update Teacher Subject Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const deleteTeacher = async (req, res) => {
     try {
-        const deletedTeacher = await Teacher.findByIdAndDelete(req.params.id);
+        const result = await prisma.$transaction(async (tx) => {
+            const deletedTeacher = await tx.teacher.delete({
+                where: { id: req.params.id }
+            });
 
-        await Subject.updateOne(
-            { teacher: deletedTeacher._id, teacher: { $exists: true } },
-            { $unset: { teacher: 1 } }
-        );
+            await tx.subject.updateMany({
+                where: { teacherId: deletedTeacher.id },
+                data: { teacherId: null }
+            });
 
-        res.send(deletedTeacher);
+            return deletedTeacher;
+        });
+
+        res.send(result);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Teacher Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const deleteTeachers = async (req, res) => {
     try {
-        const deletionResult = await Teacher.deleteMany({ school: req.params.id });
+        const id = req.params.id;
+        const result = await prisma.$transaction(async (tx) => {
+            const deletedTeachers = await tx.teacher.findMany({ where: { schoolId: id } });
+            const deleteResult = await tx.teacher.deleteMany({ where: { schoolId: id } });
 
-        const deletedCount = deletionResult.deletedCount || 0;
+            await tx.subject.updateMany({
+                where: { teacherId: { in: deletedTeachers.map(t => t.id) } },
+                data: { teacherId: null }
+            });
 
-        if (deletedCount === 0) {
-            res.send({ message: "No teachers found to delete" });
-            return;
-        }
-
-        const deletedTeachers = await Teacher.find({ school: req.params.id });
-
-        await Subject.updateMany(
-            { teacher: { $in: deletedTeachers.map(teacher => teacher._id) }, teacher: { $exists: true } },
-            { $unset: { teacher: "" }, $unset: { teacher: null } }
-        );
-
-        res.send(deletionResult);
+            return deleteResult;
+        });
+        res.send(result);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Teachers Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const deleteTeachersByClass = async (req, res) => {
     try {
-        const deletionResult = await Teacher.deleteMany({ sclassName: req.params.id });
+        const id = req.params.id;
+        const result = await prisma.$transaction(async (tx) => {
+            const deletedTeachers = await tx.teacher.findMany({ where: { teachSclassId: id } });
+            const deleteResult = await tx.teacher.deleteMany({ where: { teachSclassId: id } });
 
-        const deletedCount = deletionResult.deletedCount || 0;
+            await tx.subject.updateMany({
+                where: { teacherId: { in: deletedTeachers.map(t => t.id) } },
+                data: { teacherId: null }
+            });
 
-        if (deletedCount === 0) {
-            res.send({ message: "No teachers found to delete" });
-            return;
-        }
-
-        const deletedTeachers = await Teacher.find({ sclassName: req.params.id });
-
-        await Subject.updateMany(
-            { teacher: { $in: deletedTeachers.map(teacher => teacher._id) }, teacher: { $exists: true } },
-            { $unset: { teacher: "" }, $unset: { teacher: null } }
-        );
-
-        res.send(deletionResult);
+            return deleteResult;
+        });
+        res.send(result);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Teachers By Class Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+};
+
+const updateTeacher = async (req, res) => {
+    try {
+        const data = { ...req.body };
+        if (data.password) {
+            const salt = await bcrypt.genSalt(10);
+            data.password = await bcrypt.hash(data.password, salt);
+        }
+        const result = await prisma.teacher.update({
+            where: { id: req.params.id },
+            data,
+            include: {
+                school: { select: { id: true, schoolName: true } },
+                teachSclass: { select: { id: true, sclassName: true } },
+                teachSubject: { select: { id: true, subName: true } }
+            }
+        });
+        res.send({ ...result, password: undefined });
+    } catch (error) {
+        console.error("Update Teacher Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const teacherAttendance = async (req, res) => {
-    const { status, date } = req.body;
-
     try {
-        const teacher = await Teacher.findById(req.params.id);
+        const { status, date, presentCount, absentCount } = req.body;
+        const teacher = await prisma.teacher.findUnique({ where: { id: req.params.id } });
 
         if (!teacher) {
             return res.send({ message: 'Teacher not found' });
         }
 
-        const existingAttendance = teacher.attendance.find(
-            (a) =>
-                a.date.toDateString() === new Date(date).toDateString()
-        );
+        const existingAttendance = await prisma.teacherAttendance.findFirst({
+            where: {
+                teacherId: req.params.id,
+                date: new Date(date)
+            }
+        });
 
         if (existingAttendance) {
-            existingAttendance.status = status;
+            const result = await prisma.teacherAttendance.update({
+                where: { id: existingAttendance.id },
+                data: { presentCount, absentCount }
+            });
+            res.send(result);
         } else {
-            teacher.attendance.push({ date, status });
+            const result = await prisma.teacherAttendance.create({
+                data: {
+                    teacherId: req.params.id,
+                    date: new Date(date),
+                    presentCount,
+                    absentCount
+                }
+            });
+            res.send(result);
         }
-
-        const result = await teacher.save();
-        return res.send(result);
     } catch (error) {
-        res.status(500).json(error)
+        console.error("Teacher Attendance Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
@@ -201,5 +268,6 @@ module.exports = {
     deleteTeacher,
     deleteTeachers,
     deleteTeachersByClass,
+    updateTeacher,
     teacherAttendance
-};
+};

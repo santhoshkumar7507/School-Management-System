@@ -29,8 +29,8 @@ const AccountMenu = () => {
                         aria-haspopup="true"
                         aria-expanded={open ? 'true' : undefined}
                     >
-                        <Avatar sx={{ width: 32, height: 32 }}>
-                            {String(currentUser.name).charAt(0)}
+                        <Avatar sx={{ width: 32, height: 32 }} src={currentUser.profilePicture}>
+                            {!currentUser.profilePicture && String(currentUser.name).charAt(0)}
                         </Avatar>
                     </IconButton>
                 </Tooltip>
@@ -49,7 +49,7 @@ const AccountMenu = () => {
                 anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
             >
                 <MenuItem>
-                    <Avatar />
+                    <Avatar src={currentUser.profilePicture} />
                     <Link to={`/${currentRole}/profile`}>
                         Profile
                     </Link>

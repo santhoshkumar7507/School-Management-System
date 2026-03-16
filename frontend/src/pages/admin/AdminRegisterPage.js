@@ -2,28 +2,23 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Grid, Box, Typography, Paper, Checkbox, FormControlLabel, TextField, CssBaseline, IconButton, InputAdornment, CircularProgress} from '@mui/material';
-import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { Visibility, VisibilityOff } from '@mui/icons-material';
-import bgpic from "../../assets/designlogin.jpg"
-import { LightPurpleButton } from '../../components/buttonStyles';
+import { Button, Grid, Box, Typography, Paper, TextField, CssBaseline, IconButton, InputAdornment, CircularProgress} from '@mui/material';
+import { Visibility, VisibilityOff, ArrowBack } from '@mui/icons-material';
 import { registerUser } from '../../redux/userRelated/userHandle';
-import styled from 'styled-components';
+import styled, { keyframes } from 'styled-components';
 import Popup from '../../components/Popup';
 
-const defaultTheme = createTheme();
-
 const AdminRegisterPage = () => {
-
     const dispatch = useDispatch()
     const navigate = useNavigate()
 
-    const { status, currentUser, response, error, currentRole } = useSelector(state => state.user);;
+    const { status, currentUser, response, error, currentRole } = useSelector(state => state.user);
 
     const [toggle, setToggle] = useState(false)
     const [loader, setLoader] = useState(false)
     const [showPopup, setShowPopup] = useState(false);
     const [message, setMessage] = useState("");
+    const [backendStatus, setBackendStatus] = useState("checking");
 
     const [emailError, setEmailError] = useState(false);
     const [passwordError, setPasswordError] = useState(false);
@@ -31,9 +26,22 @@ const AdminRegisterPage = () => {
     const [schoolNameError, setSchoolNameError] = useState(false);
     const role = "Admin"
 
+    useEffect(() => {
+        const checkConnection = async () => {
+            try {
+                const res = await fetch("http://127.0.0.1:5000/test");
+                if (res.ok) setBackendStatus("online");
+                else setBackendStatus("offline");
+            } catch (err) {
+                setBackendStatus("offline");
+            }
+        };
+        checkConnection();
+    }, []);
+
+
     const handleSubmit = (event) => {
         event.preventDefault();
-
         const name = event.target.adminName.value;
         const schoolName = event.target.schoolName.value;
         const email = event.target.email.value;
@@ -70,72 +78,68 @@ const AdminRegisterPage = () => {
             setLoader(false)
         }
         else if (status === 'error') {
-            console.log(error)
+            setMessage(error || "Network Error: Backend is down.")
+            setShowPopup(true)
+            setLoader(false)
         }
-    }, [status, currentUser, currentRole, navigate, error, response]);
+    }, [status, currentUser, currentRole, navigate, response, error]);
 
     return (
-        <ThemeProvider theme={defaultTheme}>
-            <Grid container component="main" sx={{ height: '100vh' }}>
-                <CssBaseline />
-                <Grid item xs={12} sm={8} md={5} component={Paper} elevation={6} square>
-                    <Box
-                        sx={{
-                            my: 8,
-                            mx: 4,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                        }}
-                    >
-                        <Typography variant="h4" sx={{ mb: 2, color: "#2c2143" }}>
-                            Admin Register
-                        </Typography>
-                        <Typography variant="h7">
-                            Create your own school by registering as an admin.
-                            <br />
-                            You will be able to add students and faculty and
-                            manage the system.
-                        </Typography>
-                        <Box component="form" noValidate onSubmit={handleSubmit} sx={{ mt: 2 }}>
-                            <TextField
+        <StyledContainer>
+            <CssBaseline />
+            <Grid container justifyContent="center" alignItems="center" sx={{ minHeight: '100vh', p: 2 }}>
+                <Grid item xs={12} sm={8} md={5} lg={4}>
+                    <GlassPaper elevation={0}>
+                        <Box sx={{ mb: 4, textAlign: 'center' }}>
+                            <IconButton onClick={() => navigate(-1)} sx={{ position: 'absolute', left: 20, top: 20, color: 'white' }}>
+                                <ArrowBack />
+                            </IconButton>
+                            <Typography variant="h4" sx={{ fontWeight: 800, mb: 1 }}>
+                                Admin Register
+                            </Typography>
+                            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1, mb: 2 }}>
+                                <StatusDot status={backendStatus} />
+                                <Typography variant="caption" sx={{ opacity: 0.6, textTransform: 'uppercase', letterSpacing: 1 }}>
+                                    Server: {backendStatus}
+                                </Typography>
+                            </Box>
+
+                        </Box>
+                        <Box component="form" noValidate onSubmit={handleSubmit}>
+                            <StyledTextField
                                 margin="normal"
                                 required
                                 fullWidth
                                 id="adminName"
-                                label="Enter your name"
+                                label="Admin Name"
                                 name="adminName"
-                                autoComplete="name"
-                                autoFocus
                                 error={adminNameError}
                                 helperText={adminNameError && 'Name is required'}
                                 onChange={handleInputChange}
                             />
-                            <TextField
+                            <StyledTextField
                                 margin="normal"
                                 required
                                 fullWidth
                                 id="schoolName"
-                                label="Create your school name"
+                                label="School Name"
                                 name="schoolName"
-                                autoComplete="off"
                                 error={schoolNameError}
                                 helperText={schoolNameError && 'School name is required'}
                                 onChange={handleInputChange}
                             />
-                            <TextField
+                            <StyledTextField
                                 margin="normal"
                                 required
                                 fullWidth
                                 id="email"
-                                label="Enter your email"
+                                label="Email Address"
                                 name="email"
-                                autoComplete="email"
                                 error={emailError}
                                 helperText={emailError && 'Email is required'}
                                 onChange={handleInputChange}
                             />
-                            <TextField
+                            <StyledTextField
                                 margin="normal"
                                 required
                                 fullWidth
@@ -143,75 +147,113 @@ const AdminRegisterPage = () => {
                                 label="Password"
                                 type={toggle ? 'text' : 'password'}
                                 id="password"
-                                autoComplete="current-password"
                                 error={passwordError}
                                 helperText={passwordError && 'Password is required'}
                                 onChange={handleInputChange}
                                 InputProps={{
                                     endAdornment: (
                                         <InputAdornment position="end">
-                                            <IconButton onClick={() => setToggle(!toggle)}>
-                                                {toggle ? (
-                                                    <Visibility />
-                                                ) : (
-                                                    <VisibilityOff />
-                                                )}
+                                            <IconButton onClick={() => setToggle(!toggle)} sx={{ color: 'white' }}>
+                                                {toggle ? <Visibility /> : <VisibilityOff />}
                                             </IconButton>
                                         </InputAdornment>
                                     ),
                                 }}
                             />
-                            <Grid container sx={{ display: "flex", justifyContent: "space-between" }}>
-                                <FormControlLabel
-                                    control={<Checkbox value="remember" color="primary" />}
-                                    label="Remember me"
-                                />
-                            </Grid>
-                            <LightPurpleButton
+                            <RegisterButton
                                 type="submit"
                                 fullWidth
                                 variant="contained"
-                                sx={{ mt: 3, mb: 2 }}
+                                sx={{ mt: 4 }}
+                                disabled={loader}
                             >
-                                {loader ? <CircularProgress size={24} color="inherit"/> : "Register"}
-                            </LightPurpleButton>
-                            <Grid container>
-                                <Grid>
-                                    Already have an account?
-                                </Grid>
-                                <Grid item sx={{ ml: 2 }}>
-                                    <StyledLink to="/Adminlogin">
+                                {loader ? <CircularProgress size={24} color="inherit" /> : "Register"}
+                            </RegisterButton>
+                            <Box sx={{ mt: 3, textAlign: 'center' }}>
+                                <Typography variant="body2" sx={{ opacity: 0.7 }}>
+                                    Already have an account?{' '}
+                                    <Link to="/Adminlogin" style={{ color: 'white', fontWeight: 'bold', textDecoration: 'none' }}>
                                         Log in
-                                    </StyledLink>
-                                </Grid>
-                            </Grid>
+                                    </Link>
+                                </Typography>
+                            </Box>
                         </Box>
-                    </Box>
+                    </GlassPaper>
                 </Grid>
-                <Grid
-                    item
-                    xs={false}
-                    sm={4}
-                    md={7}
-                    sx={{
-                        backgroundImage: `url(${bgpic})`,
-                        backgroundRepeat: 'no-repeat',
-                        backgroundColor: (t) =>
-                            t.palette.mode === 'light' ? t.palette.grey[50] : t.palette.grey[900],
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                    }}
-                />
             </Grid>
             <Popup message={message} setShowPopup={setShowPopup} showPopup={showPopup} />
-        </ThemeProvider>
+        </StyledContainer>
     );
 }
 
 export default AdminRegisterPage
 
-const StyledLink = styled(Link)`
-  margin-top: 9px;
-  text-decoration: none;
-  color: #7f56da;
+const fadeIn = keyframes`
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+`;
+
+const StatusDot = styled.div`
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: ${props => 
+    props.status === 'online' ? '#4ade80' : 
+    props.status === 'offline' ? '#f87171' : '#fbbf24'};
+  box-shadow: 0 0 10px ${props => 
+    props.status === 'online' ? '#4ade80' : 
+    props.status === 'offline' ? '#f87171' : '#fbbf24'};
+`;
+
+
+const StyledContainer = styled.div`
+  background: linear-gradient(135deg, #4c1d95 0%, #1e1b4b 100%);
+  min-height: 100vh;
+  color: white;
+  position: relative;
+  overflow: hidden;
+  &::before {
+    content: '';
+    position: absolute;
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(139, 92, 246, 0.15) 0%, transparent 70%);
+    top: -200px;
+    right: -200px;
+  }
+`;
+
+const GlassPaper = styled(Paper)`
+  padding: 60px 40px;
+  background: rgba(255, 255, 255, 0.05) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 30px !important;
+  color: white !important;
+  animation: ${fadeIn} 0.5s ease-out;
+  position: relative;
+`;
+
+const StyledTextField = styled(TextField)`
+  & .MuiOutlinedInput-root {
+    color: white;
+    & fieldset { border-color: rgba(255, 255, 255, 0.2); border-radius: 12px; }
+    &:hover fieldset { border-color: rgba(255, 255, 255, 0.4); }
+    &.Mui-focused fieldset { border-color: white; }
+  }
+  & .MuiInputLabel-root { color: rgba(255, 255, 255, 0.5); }
+  & .MuiInputLabel-root.Mui-focused { color: white; }
+`;
+
+const RegisterButton = styled(Button)`
+  background: white !important;
+  color: #4c1d95 !important;
+  padding: 12px !important;
+  border-radius: 12px !important;
+  font-weight: 800 !important;
+  text-transform: none !important;
+  font-size: 1.1rem !important;
+  &:hover { background: rgba(255, 255, 255, 0.9) !important; transform: translateY(-2px); }
+  &:disabled { background: rgba(255, 255, 255, 0.3) !important; }
 `;

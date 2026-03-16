@@ -1,26 +1,39 @@
-const Complain = require('../models/complainSchema.js');
+const prisma = require('../prisma/prisma.js');
 
 const complainCreate = async (req, res) => {
     try {
-        const complain = new Complain(req.body)
-        const result = await complain.save()
-        res.send(result)
+        const { studentId, date, complaint, schoolId } = req.body;
+        const result = await prisma.complain.create({
+            data: {
+                studentId,
+                date: new Date(date),
+                complaint,
+                schoolId
+            }
+        });
+        res.send(result);
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Complain Create Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const complainList = async (req, res) => {
     try {
-        let complains = await Complain.find({ school: req.params.id }).populate("user", "name");
+        const complains = await prisma.complain.findMany({
+            where: { schoolId: req.params.id },
+            include: { student: { select: { name: true } } }
+        });
         if (complains.length > 0) {
-            res.send(complains)
+            res.send(complains);
         } else {
             res.send({ message: "No complains found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Complain List Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 module.exports = { complainCreate, complainList };
+

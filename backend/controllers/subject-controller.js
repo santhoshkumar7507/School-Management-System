@@ -1,164 +1,166 @@
-const Subject = require('../models/subjectSchema.js');
-const Teacher = require('../models/teacherSchema.js');
-const Student = require('../models/studentSchema.js');
+const prisma = require('../prisma/prisma.js');
 
 const subjectCreate = async (req, res) => {
     try {
-        const subjects = req.body.subjects.map((subject) => ({
-            subName: subject.subName,
-            subCode: subject.subCode,
-            sessions: subject.sessions,
-        }));
+        const { subjects, sclassName, adminID } = req.body;
 
-        const existingSubjectBySubCode = await Subject.findOne({
-            'subjects.subCode': subjects[0].subCode,
-            school: req.body.adminID,
+        const subCodes = subjects.map(s => s.subCode);
+        const existingSubject = await prisma.subject.findFirst({
+            where: {
+                subCode: { in: subCodes },
+                schoolId: adminID,
+            }
         });
 
-        if (existingSubjectBySubCode) {
+        if (existingSubject) {
             res.send({ message: 'Sorry this subcode must be unique as it already exists' });
         } else {
-            const newSubjects = subjects.map((subject) => ({
-                ...subject,
-                sclassName: req.body.sclassName,
-                school: req.body.adminID,
+            const data = subjects.map((subject) => ({
+                subName: subject.subName,
+                subCode: subject.subCode,
+                sessions: subject.sessions,
+                sclassId: sclassName,
+                schoolId: adminID,
             }));
 
-            const result = await Subject.insertMany(newSubjects);
+            const result = await prisma.subject.createMany({
+                data
+            });
             res.send(result);
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Subject Create Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const allSubjects = async (req, res) => {
     try {
-        let subjects = await Subject.find({ school: req.params.id })
-            .populate("sclassName", "sclassName")
-        if (subjects.length > 0) {
-            res.send(subjects)
-        } else {
-            res.send({ message: "No subjects found" });
-        }
-    } catch (err) {
-        res.status(500).json(err);
-    }
-};
-
-const classSubjects = async (req, res) => {
-    try {
-        let subjects = await Subject.find({ sclassName: req.params.id })
-        if (subjects.length > 0) {
-            res.send(subjects)
-        } else {
-            res.send({ message: "No subjects found" });
-        }
-    } catch (err) {
-        res.status(500).json(err);
-    }
-};
-
-const freeSubjectList = async (req, res) => {
-    try {
-        let subjects = await Subject.find({ sclassName: req.params.id, teacher: { $exists: false } });
+        const subjects = await prisma.subject.findMany({
+            where: { schoolId: req.params.id },
+            include: { sclass: { select: { sclassName: true } } }
+        });
         if (subjects.length > 0) {
             res.send(subjects);
         } else {
             res.send({ message: "No subjects found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("All Subjects Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+};
+
+const classSubjects = async (req, res) => {
+    try {
+        const subjects = await prisma.subject.findMany({
+            where: { sclassId: req.params.id }
+        });
+        if (subjects.length > 0) {
+            res.send(subjects);
+        } else {
+            res.send({ message: "No subjects found" });
+        }
+    } catch (err) {
+        console.error("Class Subjects Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+};
+
+const freeSubjectList = async (req, res) => {
+    try {
+        const subjects = await prisma.subject.findMany({
+            where: { 
+                sclassId: req.params.id,
+                teacherId: null 
+            }
+        });
+        if (subjects.length > 0) {
+            res.send(subjects);
+        } else {
+            res.send({ message: "No subjects found" });
+        }
+    } catch (err) {
+        console.error("Free Subject List Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const getSubjectDetail = async (req, res) => {
     try {
-        let subject = await Subject.findById(req.params.id);
+        const subject = await prisma.subject.findUnique({
+            where: { id: req.params.id },
+            include: {
+                sclass: { select: { sclassName: true } },
+                teacher: { select: { name: true } }
+            }
+        });
         if (subject) {
-            subject = await subject.populate("sclassName", "sclassName")
-            subject = await subject.populate("teacher", "name")
             res.send(subject);
-        }
-        else {
+        } else {
             res.send({ message: "No subject found" });
         }
     } catch (err) {
-        res.status(500).json(err);
+        console.error("Get Subject Detail Error:", err);
+        res.status(500).json({ message: "Internal Server Error" });
     }
-}
+};
 
 const deleteSubject = async (req, res) => {
     try {
-        const deletedSubject = await Subject.findByIdAndDelete(req.params.id);
-
-        // Set the teachSubject field to null in teachers
-        await Teacher.updateOne(
-            { teachSubject: deletedSubject._id },
-            { $unset: { teachSubject: "" }, $unset: { teachSubject: null } }
-        );
-
-        // Remove the objects containing the deleted subject from students' examResult array
-        await Student.updateMany(
-            {},
-            { $pull: { examResult: { subName: deletedSubject._id } } }
-        );
-
-        // Remove the objects containing the deleted subject from students' attendance array
-        await Student.updateMany(
-            {},
-            { $pull: { attendance: { subName: deletedSubject._id } } }
-        );
-
-        res.send(deletedSubject);
+        const id = req.params.id;
+        const result = await prisma.$transaction([
+            prisma.teacher.updateMany({
+                where: { teachSubjectId: id },
+                data: { teachSubjectId: null }
+            }),
+            prisma.examResult.deleteMany({ where: { subjectId: id } }),
+            prisma.studentAttendance.deleteMany({ where: { subjectId: id } }),
+            prisma.subject.delete({ where: { id } })
+        ]);
+        res.send(result[3]);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Subject Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const deleteSubjects = async (req, res) => {
     try {
-        const deletedSubjects = await Subject.deleteMany({ school: req.params.id });
-
-        // Set the teachSubject field to null in teachers
-        await Teacher.updateMany(
-            { teachSubject: { $in: deletedSubjects.map(subject => subject._id) } },
-            { $unset: { teachSubject: "" }, $unset: { teachSubject: null } }
-        );
-
-        // Set examResult and attendance to null in all students
-        await Student.updateMany(
-            {},
-            { $set: { examResult: null, attendance: null } }
-        );
-
-        res.send(deletedSubjects);
+        const id = req.params.id;
+        const result = await prisma.$transaction([
+            prisma.teacher.updateMany({
+                where: { schoolId: id },
+                data: { teachSubjectId: null }
+            }),
+            prisma.examResult.deleteMany({ where: { subject: { schoolId: id } } }),
+            prisma.studentAttendance.deleteMany({ where: { subject: { schoolId: id } } }),
+            prisma.subject.deleteMany({ where: { schoolId: id } })
+        ]);
+        res.send(result[3]);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Subjects Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
 const deleteSubjectsByClass = async (req, res) => {
     try {
-        const deletedSubjects = await Subject.deleteMany({ sclassName: req.params.id });
-
-        // Set the teachSubject field to null in teachers
-        await Teacher.updateMany(
-            { teachSubject: { $in: deletedSubjects.map(subject => subject._id) } },
-            { $unset: { teachSubject: "" }, $unset: { teachSubject: null } }
-        );
-
-        // Set examResult and attendance to null in all students
-        await Student.updateMany(
-            {},
-            { $set: { examResult: null, attendance: null } }
-        );
-
-        res.send(deletedSubjects);
+        const id = req.params.id;
+        const result = await prisma.$transaction([
+            prisma.teacher.updateMany({
+                where: { teachSclassId: id },
+                data: { teachSubjectId: null }
+            }),
+            prisma.examResult.deleteMany({ where: { subject: { sclassId: id } } }),
+            prisma.studentAttendance.deleteMany({ where: { subject: { sclassId: id } } }),
+            prisma.subject.deleteMany({ where: { sclassId: id } })
+        ]);
+        res.send(result[3]);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Delete Subjects By Class Error:", error);
+        res.status(500).json({ message: "Internal Server Error" });
     }
 };
 
-
-module.exports = { subjectCreate, freeSubjectList, classSubjects, getSubjectDetail, deleteSubjectsByClass, deleteSubjects, deleteSubject, allSubjects };
+module.exports = { subjectCreate, freeSubjectList, classSubjects, getSubjectDetail, deleteSubjectsByClass, deleteSubjects, deleteSubject, allSubjects };
